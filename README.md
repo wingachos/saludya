@@ -19,12 +19,14 @@ src/
 
 Railway despliega el servicio API desde `src/backend`; el servicio PostgreSQL debe estar vinculado a esa API. Configura `FIREBASE_PROJECT_ID=telemedi-app` en Railway.
 
-Para compilar Android una vez que la API tenga un dominio público:
+La app usa por defecto el dominio público asignado por Railway. Para compilar Android:
 
 ```bash
 cd src/frontend
 flutter pub get
-flutter build apk --dart-define=API_BASE_URL=https://TU-DOMINIO.up.railway.app
+flutter build apk
 ```
+
+Para usar otra URL, sobrescríbela con `--dart-define=API_BASE_URL=https://tu-dominio`.
 
 Más detalles en [src/backend/README.md](src/backend/README.md) y [src/frontend/README.md](src/frontend/README.md).

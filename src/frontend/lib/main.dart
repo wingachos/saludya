@@ -429,6 +429,7 @@ class FirebaseBackend {
       StreamController<void>.broadcast();
   static String get _apiBaseUrl => const String.fromEnvironment(
     'API_BASE_URL',
+    defaultValue: 'https://saludya-production-7e14f455.up.railway.app',
   ).trim().replaceFirst(RegExp(r'/+$'), '');
 
   static Future<http.Response> _apiRequest(

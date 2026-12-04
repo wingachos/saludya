@@ -39,6 +39,6 @@ Railway despliega esta carpeta (`src/backend`) como un servicio Docker y vincula
 - `FIREBASE_PROJECT_ID=telemedi-app`
 - `JPA_DDL_AUTO=update`
 
-Railway asigna `PORT` y el health check usa `/actuator/health`. Después de desplegar la autenticación, genera un dominio público para el servicio API y úsalo al compilar Flutter con `--dart-define=API_BASE_URL=https://<dominio>.up.railway.app`.
+Railway asigna `PORT` y el health check usa `/actuator/health`. El dominio público actual de la API es `https://saludya-production-7e14f455.up.railway.app`; Flutter ya lo usa por defecto. Se puede sobrescribir para otros entornos con `--dart-define=API_BASE_URL=https://<dominio>`.
 
 Las citas históricas no se migran: permanecen en Firestore. La app las combina con los registros nuevos de PostgreSQL y conserva el origen al actualizar su estado.
