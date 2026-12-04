@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "appointments")
@@ -22,6 +23,12 @@ public class Appointment {
     @PrePersist void onCreate(){createdAt=LocalDateTime.now();}
 
     protected Appointment() {}
+    public Appointment(String patientId, String patientName, String patientEmail, Doctor doctor,
+                       LocalDate appointmentDate, String time, String reason, String mode) {
+        this.patientId=patientId; this.patientName=patientName; this.patientEmail=patientEmail;
+        this.doctor=doctor; this.appointmentDate=appointmentDate; this.time=time;
+        this.reason=reason; this.mode=mode; this.status="Pendiente";
+    }
     public Long getId(){return id;} public String getPatientId(){return patientId;} public void setPatientId(String v){patientId=v;}
     public String getPatientName(){return patientName;} public void setPatientName(String v){patientName=v;}
     public String getPatientEmail(){return patientEmail;} public void setPatientEmail(String v){patientEmail=v;}

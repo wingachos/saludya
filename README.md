@@ -1,23 +1,30 @@
-# SaludYa monorepo
+# SaludYa
 
-Aplicación móvil/web en Flutter y API REST en Spring Boot con PostgreSQL, organizadas bajo `src`.
+Aplicación Flutter con backend REST MVC en Spring Boot y PostgreSQL.
 
 ```text
 src/
-├── frontend/   # Flutter: Android, iOS, web y código Dart
-└── backend/    # Spring Boot MVC + PostgreSQL + Docker/Railway
+├── frontend/   # Flutter, Android, iOS, Web, Firebase Auth y Firestore
+└── backend/    # Spring Boot MVC, JPA y PostgreSQL
 ```
 
-## Frontend
+## Datos
 
-Lee [`src/frontend/README.md`](src/frontend/README.md). La app Flutter conserva Firebase Authentication y Firestore como implementación actual.
+- Firebase Auth valida el inicio de sesión. La API valida cada Firebase ID token antes de permitir acceso a `/api/**`.
+- Las citas nuevas se guardan en PostgreSQL.
+- Las citas históricas siguen en Firestore y se muestran junto con las citas de PostgreSQL. No se copian ni eliminan datos históricos.
+- Usuarios, perfiles, directorio de médicos y chat continúan usando Firebase.
 
-## Backend
+## Despliegue
 
-Lee [`src/backend/README.md`](src/backend/README.md). La API MVC ofrece endpoints de doctores y citas y puede desplegarse desde `src/backend` en Railway.
+Railway despliega el servicio API desde `src/backend`; el servicio PostgreSQL debe estar vinculado a esa API. Configura `FIREBASE_PROJECT_ID=telemedi-app` en Railway.
 
-## Base de datos local
+Para compilar Android una vez que la API tenga un dominio público:
 
-Desde `src/backend`, ejecuta `docker compose up --build`. La API queda en `http://localhost:8080` y su estado en `/actuator/health`.
+```bash
+cd src/frontend
+flutter pub get
+flutter build apk --dart-define=API_BASE_URL=https://TU-DOMINIO.up.railway.app
+```
 
-> El backend todavía no sustituye las operaciones Firebase de Flutter. Para usarlo desde la app, configura la URL de Railway y migra las operaciones al cliente HTTP. Usa exclusivamente datos ficticios en la demo.
+Más detalles en [src/backend/README.md](src/backend/README.md) y [src/frontend/README.md](src/frontend/README.md).

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import 'firebase_options.dart';
 
@@ -164,6 +166,7 @@ class AppState {
   static final Map<String, List<ChatMessage>> chatMessages = {};
 
   static void setUser(AuthResult result) {
+    if (currentUserId != result.uid) AppState.appointments.clear();
     currentUserId = result.uid;
     userName = result.name;
     userEmail = result.email;
@@ -330,6 +333,43 @@ class Appointment {
       status: (data['status'] ?? 'Pendiente').toString(),
     );
   }
+
+  factory Appointment.fromApi(Map<String, dynamic> data) {
+    final rawDoctor = data['doctor'];
+    final doctorData = rawDoctor is Map<String, dynamic>
+        ? rawDoctor
+        : <String, dynamic>{};
+    final dateKey = (data['appointmentDate'] ?? '').toString();
+    final appointmentDate = DateTime.tryParse(dateKey) ?? DateTime.now();
+    final time = (data['time'] ?? '').toString();
+    return Appointment(
+      id: 'pg:${data['id']}',
+      doctor: Doctor(
+        id: (doctorData['id'] ?? '').toString(),
+        name: (doctorData['name'] ?? 'Doctor').toString(),
+        specialty: (doctorData['specialty'] ?? 'Medicina general').toString(),
+        rating: (doctorData['rating'] as num?)?.toDouble() ?? 5,
+        nextSlot: (doctorData['nextSlot'] ?? time).toString(),
+        color: AppColors.primary,
+        icon: Icons.person,
+        photoUrl: doctorData['photoUrl']?.toString(),
+        location: (doctorData['location'] ?? 'Consulta privada').toString(),
+        isVerified: doctorData['verified'] is bool
+            ? doctorData['verified'] as bool
+            : true,
+      ),
+      patientId: (data['patientId'] ?? '').toString(),
+      patientName: (data['patientName'] ?? 'Paciente SaludYA').toString(),
+      patientEmail: (data['patientEmail'] ?? '').toString(),
+      date: _formatLocalLongDate(appointmentDate),
+      dateKey: dateKey,
+      time: time,
+      timeMinutes: _timeToMinutes(time),
+      reason: (data['reason'] ?? 'Consulta médica').toString(),
+      mode: (data['mode'] ?? 'Presencial').toString(),
+      status: (data['status'] ?? 'Pendiente').toString(),
+    );
+  }
 }
 
 const seedDoctors = [
@@ -385,6 +425,57 @@ class AuthResult {
 
 class FirebaseBackend {
   static bool isReady = false;
+  static final StreamController<void> _appointmentRefreshEvents =
+      StreamController<void>.broadcast();
+  static String get _apiBaseUrl => const String.fromEnvironment(
+    'API_BASE_URL',
+  ).trim().replaceFirst(RegExp(r'/+$'), '');
+
+  static Future<http.Response> _apiRequest(
+    String method,
+    String path, {
+    Object? body,
+  }) async {
+    if (_apiBaseUrl.isEmpty) {
+      throw StateError(
+        'Falta API_BASE_URL. Configura la URL pública de Railway al compilar la app.',
+      );
+    }
+    final user = firebase_auth.FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Inicia sesión para continuar.');
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('No se pudo validar tu sesión de Firebase.');
+    }
+
+    final uri = Uri.parse('$_apiBaseUrl$path');
+    final headers = <String, String>{
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+      if (body != null) 'Content-Type': 'application/json',
+    };
+    final encodedBody = body == null ? null : jsonEncode(body);
+    final response = switch (method) {
+      'GET' => await http.get(uri, headers: headers),
+      'POST' => await http.post(uri, headers: headers, body: encodedBody),
+      'PATCH' => await http.patch(uri, headers: headers, body: encodedBody),
+      'DELETE' => await http.delete(uri, headers: headers),
+      _ => throw ArgumentError.value(method, 'method', 'Método no admitido.'),
+    };
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      var message = 'La API respondió con el código ${response.statusCode}.';
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic> && data['message'] is String) {
+          message = data['message'] as String;
+        }
+      } catch (_) {
+        // Conserva el mensaje genérico cuando la API no devuelve JSON.
+      }
+      throw Exception(message);
+    }
+    return response;
+  }
 
   static Future<void> init() async {
     try {
@@ -574,23 +665,13 @@ class FirebaseBackend {
     if (!isReady || uid.isEmpty) {
       return Stream.value(List.of(AppState.appointments));
     }
-
-    return FirebaseFirestore.instance
-        .collection('appointments')
-        .where('patientId', isEqualTo: uid)
-        .snapshots()
-        .map(_sortAppointments);
+    return _combinedAppointmentsStream(uid: uid, asDoctor: false);
   }
 
   static Stream<List<Appointment>> doctorAppointmentsStream() {
     final uid = _currentUid;
     if (!isReady || uid.isEmpty) return Stream.value(const []);
-
-    return FirebaseFirestore.instance
-        .collection('appointments')
-        .where('doctorId', isEqualTo: uid)
-        .snapshots()
-        .map(_sortAppointments);
+    return _combinedAppointmentsStream(uid: uid, asDoctor: true);
   }
 
   static Stream<Doctor?> currentDoctorStream() {
@@ -606,9 +687,13 @@ class FirebaseBackend {
   static List<Appointment> _sortAppointments(
     QuerySnapshot<Map<String, dynamic>> snapshot,
   ) {
-    final appointments = snapshot.docs
-        .map(Appointment.fromFirestore)
-        .toList(growable: false);
+    return _sortAppointmentList(snapshot.docs.map(Appointment.fromFirestore));
+  }
+
+  static List<Appointment> _sortAppointmentList(
+    Iterable<Appointment> values,
+  ) {
+    final appointments = {for (final value in values) value.id: value}.values.toList();
     appointments.sort((first, second) {
       final dateComparison = first.dateKey.compareTo(second.dateKey);
       if (dateComparison != 0) return dateComparison;
@@ -617,7 +702,84 @@ class FirebaseBackend {
     return appointments;
   }
 
-  static Future<void> createAppointment({
+  static Stream<List<Appointment>> _combinedAppointmentsStream({
+    required String uid,
+    required bool asDoctor,
+  }) {
+    late final StreamController<List<Appointment>> controller;
+    var legacyAppointments = <Appointment>[];
+    var postgresAppointments = <Appointment>[];
+    StreamSubscription? legacySubscription;
+    StreamSubscription? refreshSubscription;
+    Timer? refreshTimer;
+    var refreshing = false;
+
+    void publish() {
+      if (!controller.isClosed) {
+        controller.add(
+          _sortAppointmentList([...legacyAppointments, ...postgresAppointments]),
+        );
+      }
+    }
+
+    Future<void> refreshPostgres() async {
+      if (refreshing || controller.isClosed || _apiBaseUrl.isEmpty) return;
+      refreshing = true;
+      try {
+        final route = asDoctor ? 'doctor' : 'patient';
+        final response = await _apiRequest(
+          'GET',
+          '/api/appointments/$route/${Uri.encodeComponent(uid)}',
+        );
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          postgresAppointments = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(Appointment.fromApi)
+              .toList(growable: false);
+          publish();
+        }
+      } catch (error) {
+        debugPrint('No se pudieron actualizar las citas de PostgreSQL: $error');
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    controller = StreamController<List<Appointment>>(
+      onListen: () {
+        final field = asDoctor ? 'doctorId' : 'patientId';
+        legacySubscription = FirebaseFirestore.instance
+            .collection('appointments')
+            .where(field, isEqualTo: uid)
+            .snapshots()
+            .listen(
+              (snapshot) {
+                legacyAppointments = _sortAppointments(snapshot);
+                publish();
+              },
+              onError: (Object error) =>
+                  debugPrint('No se pudieron actualizar las citas históricas: $error'),
+            );
+        refreshSubscription = _appointmentRefreshEvents.stream.listen(
+          (_) => unawaited(refreshPostgres()),
+        );
+        unawaited(refreshPostgres());
+        refreshTimer = Timer.periodic(
+          const Duration(seconds: 30),
+          (_) => unawaited(refreshPostgres()),
+        );
+      },
+      onCancel: () async {
+        refreshTimer?.cancel();
+        await legacySubscription?.cancel();
+        await refreshSubscription?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  static Future<Appointment> createAppointment({
     required Doctor doctor,
     required DateTime localDate,
     required String time,
@@ -630,27 +792,30 @@ class FirebaseBackend {
       throw Exception('No hay una sesion activa para reservar una cita.');
     }
 
-    await FirebaseFirestore.instance.collection('appointments').add({
-      'patientId': uid,
-      'patientName': AppState.userName,
-      'patientEmail': AppState.userEmail,
-      'doctorId': doctor.id,
-      'doctorName': doctor.name,
-      'doctorSpecialty': doctor.specialty,
-      'doctorRating': doctor.rating,
-      'doctorPhotoUrl': doctor.photoUrl,
-      'doctorLocation': doctor.location,
-      'doctorVerified': doctor.isVerified,
-      'dateKey': _localDateKey(localDate),
-      'date': _formatLocalLongDate(localDate),
-      'time': time,
-      'timeMinutes': timeMinutes,
-      'reason': reason,
-      'mode': mode,
-      'status': 'Pendiente',
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    final response = await _apiRequest(
+      'POST',
+      '/api/appointments',
+      body: {
+        'doctorId': doctor.id,
+        'doctorName': doctor.name,
+        'specialty': doctor.specialty,
+        'rating': doctor.rating,
+        'nextSlot': doctor.nextSlot,
+        'photoUrl': doctor.photoUrl,
+        'location': doctor.location,
+        'verified': doctor.isVerified,
+        'appointmentDate': _localDateKey(localDate),
+        'time': time,
+        'reason': reason,
+        'mode': mode,
+      },
+    );
+    _appointmentRefreshEvents.add(null);
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('La API devolvió una cita inválida.');
+    }
+    return Appointment.fromApi(data);
   }
 
   static Future<void> updateAppointmentStatus({
@@ -660,6 +825,17 @@ class FirebaseBackend {
     final uid = _currentUid;
     if (!isReady || uid.isEmpty) {
       throw Exception('No hay una sesion activa para actualizar la cita.');
+    }
+
+    if (appointmentId.startsWith('pg:')) {
+      final id = appointmentId.substring(3);
+      await _apiRequest(
+        'PATCH',
+        '/api/appointments/$id/status',
+        body: {'status': status},
+      );
+      _appointmentRefreshEvents.add(null);
+      return;
     }
 
     await FirebaseFirestore.instance
@@ -3071,7 +3247,7 @@ class _BookingScreenState extends State<BookingScreen> {
         ? 'Consulta médica'
         : _reasonController.text.trim();
     try {
-      await FirebaseBackend.createAppointment(
+      final appointment = await FirebaseBackend.createAppointment(
         doctor: widget.doctor,
         localDate: _selectedDate,
         time: _selectedTime,
@@ -3079,21 +3255,7 @@ class _BookingScreenState extends State<BookingScreen> {
         reason: reason,
         mode: _selectedMode,
       );
-      AppState.appointments.insert(
-        0,
-        Appointment(
-          doctor: widget.doctor,
-          patientId: AppState.currentUserId,
-          patientName: AppState.userName,
-          patientEmail: AppState.userEmail,
-          date: _formatLocalLongDate(_selectedDate),
-          dateKey: _localDateKey(_selectedDate),
-          time: _selectedTime,
-          timeMinutes: _timeToMinutes(_selectedTime),
-          reason: reason,
-          mode: _selectedMode,
-        ),
-      );
+      AppState.appointments.insert(0, appointment);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
