@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "397321810921",
+    "project_id": "telemedi-app",
+    "storage_bucket": "telemedi-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:397321810921:android:908267c51cade479d25178",
+        "android_client_info": {
+          "package_name": "com.example.telemedi_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcDzt8TGNR4Hmf07k5uwFvTQuOzCejj14"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

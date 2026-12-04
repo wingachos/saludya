@@ -1,67 +1,23 @@
-# SaludYa - API MVC
+# SaludYa monorepo
 
-API REST de ejemplo con Spring Boot, Spring Data JPA y PostgreSQL. El primer módulo implementado es la gestión de doctores.
-
-## Requisitos
-
-- Java 17 o superior
-- Maven 3.6.3 o superior
-- Docker con Docker Compose (opcional, para iniciar PostgreSQL)
-
-## Ejecutar
-
-1. Inicia PostgreSQL:
-
-   ```bash
-   docker compose up -d postgres
-   ```
-
-2. Inicia la aplicación:
-
-   ```bash
-   mvn spring-boot:run
-   ```
-
-La API queda disponible en `http://localhost:8080`. Hibernate crea o actualiza la tabla `doctores` al iniciar.
-
-La conexión predeterminada usa la base `saludya` con usuario y contraseña `saludya`, igual que el servicio del archivo `compose.yaml`. Para usar otra configuración, define `DB_URL`, `DB_USERNAME` y `DB_PASSWORD` en el entorno.
-
-## Estructura MVC
+Aplicación móvil/web en Flutter y API REST en Spring Boot con PostgreSQL, organizadas bajo `src`.
 
 ```text
-src/main/java/
-├── app/           # Inicio y configuración de Spring Boot
-├── model/         # Entidad Doctor
-├── view/          # Representación de salida de la API
-├── controller/    # Endpoints HTTP
-├── dao/           # Acceso a datos con JPA
-├── service/       # Reglas de negocio
-└── exception/     # Manejo uniforme de errores
+src/
+├── frontend/   # Flutter: Android, iOS, web y código Dart
+└── backend/    # Spring Boot MVC + PostgreSQL + Docker/Railway
 ```
 
-Esta separación sigue las capas `model`, `view`, `controller` y `dao` del esquema, y añade `service`, `exception` y `app` para las responsabilidades propias de Spring Boot.
+## Frontend
 
-## Endpoints
+Lee [`src/frontend/README.md`](src/frontend/README.md). La app Flutter conserva Firebase Authentication y Firestore como implementación actual.
 
-| Método | Ruta | Acción |
-| --- | --- | --- |
-| GET | `/api/doctores` | Listar doctores |
-| GET | `/api/doctores/{id}` | Obtener un doctor |
-| POST | `/api/doctores` | Crear doctor |
-| PUT | `/api/doctores/{id}` | Actualizar doctor |
-| DELETE | `/api/doctores/{id}` | Eliminar doctor |
+## Backend
 
-Ejemplo de cuerpo para `POST` o `PUT`:
+Lee [`src/backend/README.md`](src/backend/README.md). La API MVC ofrece endpoints de doctores y citas y puede desplegarse desde `src/backend` en Railway.
 
-```json
-{
-  "nombres": "Ana",
-  "apellidos": "Pérez",
-  "especialidad": "Medicina general",
-  "email": "ana.perez@saludya.com",
-  "telefono": "+51 999 999 999",
-  "activo": true
-}
-```
+## Base de datos local
 
-Las validaciones devuelven HTTP 400; los recursos inexistentes, 404; y un correo duplicado, 409.
+Desde `src/backend`, ejecuta `docker compose up --build`. La API queda en `http://localhost:8080` y su estado en `/actuator/health`.
+
+> El backend todavía no sustituye las operaciones Firebase de Flutter. Para usarlo desde la app, configura la URL de Railway y migra las operaciones al cliente HTTP. Usa exclusivamente datos ficticios en la demo.

@@ -1,0 +1,8 @@
+# Flutter/Dart outputs
+**/build/
+**/.dart_tool/
+**/ephemeral/
+**/local.properties
+**/*.iml
+**/Pods/
+**/DerivedData/

@@ -1,0 +1,87 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isDoctor() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor';
+    }
+
+    function isConversationParticipant(conversationId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/conversations/$(conversationId))
+        && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if isAdmin()
+        && request.resource.data.role in ['patient', 'doctor', 'admin'];
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'patient';
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    match /doctors/{doctorId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        || (isDoctor() && request.auth.uid == doctorId);
+      allow delete: if isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow create: if signedIn()
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.doctorId is string
+        && request.resource.data.patientName is string
+        && request.resource.data.dateKey is string
+        && request.resource.data.timeMinutes is int
+        && request.resource.data.status == 'Pendiente';
+      allow read, update, delete: if signedIn()
+        && (resource.data.patientId == request.auth.uid
+          || resource.data.doctorId == request.auth.uid);
+    }
+
+    match /conversations/{conversationId} {
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.doctorId is string
+        && request.resource.data.participantIds.size() == 2
+        && request.resource.data.doctorId in request.resource.data.participantIds;
+      allow read, update: if signedIn()
+        && request.auth.uid in resource.data.participantIds;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isConversationParticipant(conversationId);
+        allow create: if isConversationParticipant(conversationId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.receiverId is string
+          && request.resource.data.receiverId != request.auth.uid
+          && request.resource.data.receiverId in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds
+          && request.resource.data.text is string
+          && request.resource.data.type == 'text';
+        allow update: if isConversationParticipant(conversationId);
+        allow delete: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
